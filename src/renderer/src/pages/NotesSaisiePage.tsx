@@ -313,7 +313,7 @@ export default function NotesSaisiePage(): JSX.Element {
                     </td>
                     <td>
                       <input
-                        style={{ width: '100%', padding: '6px 8px', border: '1px solid var(--couleur-bordure)', borderRadius: 6, fontSize: 13 }}
+                        style={{ width: '100%', padding: '6px 8px', border: '1px solid #c0c9c1', borderRadius: 8, fontSize: 13 }}
                         value={notes[String(el.eleve_id)]?.appreciation ?? ''}
                         onChange={(e) =>
                           setNotes((prev) => ({

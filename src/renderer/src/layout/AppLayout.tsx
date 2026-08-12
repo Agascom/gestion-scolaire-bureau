@@ -1,36 +1,28 @@
-import { useState, useEffect } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { fichierParametres } from '../api/stockage'
 import { nombreOperationsEnAttente } from '../offline/queue'
 import { useSession } from '../api/token'
 import { deconnexion } from '../api/auth'
+import Sidebar from './Sidebar'
+import Header from './Header'
 
-const VERS_PAGE: Record<string, string> = {
-  '/': 'Tableau de bord',
-  '/eleves': 'Élèves & inscriptions',
-  '/classes': 'Classes',
-  '/enseignants': 'Enseignants',
-  '/finances': 'Finances',
-  '/notes': 'Saisie des notes',
-  '/bulletins': 'Bulletins',
-  '/parametres': 'Paramètres'
+const TITRES: Record<string, string> = {
+  '/': 'Tableau de Bord Administratif',
+  '/eleves': 'Gestion des Élèves',
+  '/classes': 'Gestion des Classes',
+  '/enseignants': 'Gestion des Enseignants',
+  '/finances': 'Finances & Caisse',
+  '/notes': 'Saisie des Notes',
+  '/bulletins': 'Bulletins & Résultats',
+  '/parametres': 'Paramètres de l\'Établissement'
 }
-
-const LIENS = [
-  { vers: '/', libelle: 'Accueil' },
-  { vers: '/eleves', libelle: 'Élèves' },
-  { vers: '/classes', libelle: 'Classes' },
-  { vers: '/enseignants', libelle: 'Enseignants' },
-  { vers: '/finances', libelle: 'Finances' },
-  { vers: '/notes', libelle: 'Notes' },
-  { vers: '/bulletins', libelle: 'Bulletins' },
-  { vers: '/parametres', libelle: 'Paramètres' }
-]
 
 export default function AppLayout(): JSX.Element {
   const location = useLocation()
   const navigate = useNavigate()
   const session = useSession()
+  const [mobileMenuOuvert, setMobileMenuOuvert] = useState(false)
   const [enLigne, setEnLigne] = useState<boolean>(navigator.onLine)
   const [enAttente, setEnAttente] = useState<number>(nombreOperationsEnAttente())
 
@@ -48,8 +40,7 @@ export default function AppLayout(): JSX.Element {
   }, [])
 
   const params = fichierParametres.lire()
-  const titrePage = VERS_PAGE[location.pathname] ?? 'Gestion Scolaire'
-
+  const titrePage = TITRES[location.pathname] ?? 'Gestion Scolaire'
   const nomEcole = session?.user.ecole?.nom ?? params.nomEcole
   const sigleEcole = session?.user.ecole?.sigle ?? params.sigle
 
@@ -59,63 +50,38 @@ export default function AppLayout(): JSX.Element {
   }
 
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="sidebar-titre">
-          {nomEcole}
-          <small>
-            {sigleEcole} — Année {params.anneeAcademique}
-          </small>
-        </div>
-        <nav className="sidebar-navigation">
-          {LIENS.map((lien) => (
-            <NavLink
-              key={lien.vers}
-              to={lien.vers}
-              end={lien.vers === '/'}
-              className={({ isActive }) => `sidebar-lien${isActive ? ' actif' : ''}`}
-            >
-              {lien.libelle}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="sidebar-pied">
-          {session?.user.name}
-          <br />
-          <span className="texte-secondaire" style={{ color: 'rgba(255,255,255,0.7)' }}>
-            {session?.user.roles.join(', ')}
-          </span>
-          <br />
-          <br />
-          Logiciel de gestion scolaire — Gabon
-          <br />
-          Édition bureau v0.1.0
-        </div>
-      </aside>
+    <div className="min-h-screen bg-mist text-ink flex flex-col font-sans">
+      <Sidebar isOpenMobile={mobileMenuOuvert} onCloseMobile={() => setMobileMenuOuvert(false)} />
 
-      <div className="zone-principale">
-        <header className="topbar">
-          <div className="topbar-titre-page">{titrePage}</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div className={`etat-connexion ${enLigne ? 'en-ligne' : 'hors-ligne'}`}>
-              <span className="pastille" />
-              {enLigne ? (
-                <span>En ligne</span>
-              ) : (
-                <span>
-                  Hors ligne{enAttente > 0 ? ` — ${enAttente} opération(s) en attente` : ''}
-                </span>
-              )}
-            </div>
-            <button className="btn secondaire" onClick={() => void seDeconnecter()}>
-              Déconnexion
-            </button>
+      <Header
+        enLigne={enLigne}
+        enAttente={enAttente}
+        nomEcole={nomEcole}
+        sigleEcole={sigleEcole}
+        anneeAcademique={params.anneeAcademique}
+        onToggleMobileMenu={() => setMobileMenuOuvert(!mobileMenuOuvert)}
+        onSeDeconnecter={() => void seDeconnecter()}
+      />
+
+      <main className="mt-16 lg:ml-[260px] p-4 sm:p-6 lg:p-8 flex-1 max-w-7xl mx-auto w-full">
+        <div className="mb-6">
+          <h1 className="font-extrabold text-2xl text-ink">{titrePage}</h1>
+          <div className="flex items-center gap-2 mt-2">
+            <span className="bg-line-2 text-forest px-2.5 py-1 rounded-md font-bold text-xs">{params.anneeAcademique}</span>
+            {enLigne ? (
+              <span className="flex items-center gap-1.5 text-xs font-bold text-forest">
+                <span className="w-2 h-2 rounded-full bg-forest" /> En ligne — API synchronisée
+              </span>
+            ) : (
+              <span className="flex items-center gap-1.5 text-xs font-bold text-danger">
+                <span className="w-2 h-2 rounded-full bg-danger animate-pulse" /> Hors ligne{enAttente > 0 ? ` — ${enAttente} opération(s) en attente` : ''}
+              </span>
+            )}
           </div>
-        </header>
-        <main className="contenu">
-          <Outlet />
-        </main>
-      </div>
+        </div>
+
+        <Outlet />
+      </main>
     </div>
   )
 }
