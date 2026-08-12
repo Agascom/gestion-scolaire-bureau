@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { fichierParametres } from '../api/stockage'
 import { nombreOperationsEnAttente } from '../offline/queue'
+import { useSession } from '../api/token'
+import { deconnexion } from '../api/auth'
 
 const VERS_PAGE: Record<string, string> = {
   '/': 'Tableau de bord',
@@ -27,6 +29,8 @@ const LIENS = [
 
 export default function AppLayout(): JSX.Element {
   const location = useLocation()
+  const navigate = useNavigate()
+  const session = useSession()
   const [enLigne, setEnLigne] = useState<boolean>(navigator.onLine)
   const [enAttente, setEnAttente] = useState<number>(nombreOperationsEnAttente())
 
@@ -46,12 +50,22 @@ export default function AppLayout(): JSX.Element {
   const params = fichierParametres.lire()
   const titrePage = VERS_PAGE[location.pathname] ?? 'Gestion Scolaire'
 
+  const nomEcole = session?.user.ecole?.nom ?? params.nomEcole
+  const sigleEcole = session?.user.ecole?.sigle ?? params.sigle
+
+  async function seDeconnecter(): Promise<void> {
+    await deconnexion()
+    navigate('/login', { replace: true })
+  }
+
   return (
     <div className="app">
       <aside className="sidebar">
         <div className="sidebar-titre">
-          {params.nomEcole}
-          <small>{params.sigle} — Année {params.anneeAcademique}</small>
+          {nomEcole}
+          <small>
+            {sigleEcole} — Année {params.anneeAcademique}
+          </small>
         </div>
         <nav className="sidebar-navigation">
           {LIENS.map((lien) => (
@@ -66,7 +80,15 @@ export default function AppLayout(): JSX.Element {
           ))}
         </nav>
         <div className="sidebar-pied">
-          Logiciel de gestion scolaire — Gabriel<br />
+          {session?.user.name}
+          <br />
+          <span className="texte-secondaire" style={{ color: 'rgba(255,255,255,0.7)' }}>
+            {session?.user.roles.join(', ')}
+          </span>
+          <br />
+          <br />
+          Logiciel de gestion scolaire — Gabon
+          <br />
           Édition bureau v0.1.0
         </div>
       </aside>
@@ -74,15 +96,20 @@ export default function AppLayout(): JSX.Element {
       <div className="zone-principale">
         <header className="topbar">
           <div className="topbar-titre-page">{titrePage}</div>
-          <div className={`etat-connexion ${enLigne ? 'en-ligne' : 'hors-ligne'}`}>
-            <span className="pastille" />
-            {enLigne ? (
-              <span>En ligne</span>
-            ) : (
-              <span>
-                Hors ligne{enAttente > 0 ? ` — ${enAttente} opération(s) en attente` : ''}
-              </span>
-            )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div className={`etat-connexion ${enLigne ? 'en-ligne' : 'hors-ligne'}`}>
+              <span className="pastille" />
+              {enLigne ? (
+                <span>En ligne</span>
+              ) : (
+                <span>
+                  Hors ligne{enAttente > 0 ? ` — ${enAttente} opération(s) en attente` : ''}
+                </span>
+              )}
+            </div>
+            <button className="btn secondaire" onClick={() => void seDeconnecter()}>
+              Déconnexion
+            </button>
           </div>
         </header>
         <main className="contenu">

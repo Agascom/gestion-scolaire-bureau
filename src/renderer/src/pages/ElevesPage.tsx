@@ -1,8 +1,15 @@
 import { useState } from 'react'
 import { client } from '../api/client'
 import { listeEleves, listeClasses } from '../data/mock'
-import type { Eleve } from '../data/mock'
-import { enregistrerOperation } from '../offline/queue'
+import { useRessources, BandeauRessource } from '../api/hooks'
+import {
+  eleveDepuisApi,
+  classeDepuisApi,
+  type Eleve,
+  type EleveApi,
+  type ClasseApi,
+  type Classe
+} from '../api/types'
 
 const VIDE: Omit<Eleve, 'id' | 'matricule'> = {
   nom: '',
@@ -17,50 +24,77 @@ const VIDE: Omit<Eleve, 'id' | 'matricule'> = {
   telephoneTuteur: ''
 }
 
+const repliClasses: Classe[] = listeClasses.map((c) => ({
+  id: c.id,
+  libelle: c.nom,
+  section: c.cycle,
+  niveau: c.niveau,
+  effectif: c.effectif
+}))
+
 type AlertMessage = { type: 'succes' | 'erreur' | 'info'; texte: string } | null
 
 export default function ElevesPage(): JSX.Element {
-  const [eleves, setEleves] = useState<Eleve[]>(listeEleves)
   const [formulaireOuvert, setFormulaireOuvert] = useState(false)
   const [nouvelEleve, setNouvelEleve] = useState(VIDE)
+  const [statutForm, setStatutForm] = useState<'inscrit' | 'reinscrit'>('inscrit')
   const [alerte, setAlerte] = useState<AlertMessage>(null)
 
-  function prochainMatricule(): string {
-    const annee = '2025'
-    const seq = (eleves.length + 1).toString().padStart(4, '0')
-    return `CSNDF-${annee}-${seq}`
-  }
+  const eleves = useRessources<EleveApi, Eleve>('eleves', listeEleves, eleveDepuisApi)
+  const classes = useRessources<ClasseApi, Classe>('classes', repliClasses, classeDepuisApi)
 
-  function soumettre(): void {
-    if (!nouvelEleve.nom || !nouvelEleve.prenom || !nouvelEleve.classe) {
-      setAlerte({ type: 'erreur', texte: 'Nom, prénom et classe sont obligatoires.' })
+  async function soumettre(): Promise<void> {
+    if (!nouvelEleve.nom || !nouvelEleve.prenom || !nouvelEleve.tuteur || !nouvelEleve.classe) {
+      setAlerte({ type: 'erreur', texte: 'Nom, prénom, classe et tuteur sont obligatoires.' })
       return
     }
-    const matricule = prochainMatricule()
-    const eleve: Eleve = { ...nouvelEleve, id: Date.now(), matricule }
 
-    // On enregistre l'opération dans la file puis on tente la synchro via le client.
-    // En ligne, le POST part directement ; hors ligne, il est mis en attente.
-    void client.post<Eleve>('eleves', eleve).then((reponse) => {
-      if (reponse.ok) {
-        setEleves((prev) => [...prev, eleve])
-        setFormulaireOuvert(false)
-        setNouvelEleve(VIDE)
-        setAlerte({
-          type: reponse.statut === 0 ? 'info' : 'succes',
-          texte:
-            reponse.statut === 0
-              ? `Inscription mise en file (${matricule}) — sera synchronisée en ligne.`
-              : `Élève inscrit (${matricule}).`
-        })
-      } else {
-        setAlerte({ type: 'info', texte: `Enregistré localement (${matricule}), en attente de sync.` })
-        enregistrerOperation({ chemin: 'eleves', methode: 'POST', corps: eleve })
-        setEleves((prev) => [...prev, eleve])
-        setFormulaireOuvert(false)
-        setNouvelEleve(VIDE)
+    const corps: Record<string, unknown> = {
+      nom: nouvelEleve.nom,
+      prenom: nouvelEleve.prenom,
+      sexe: nouvelEleve.sexe,
+      date_naissance: nouvelEleve.dateNaissance || new Date().toISOString().slice(0, 10),
+      commune_naissance: nouvelEleve.communeNaissance || null,
+      nationalite: nouvelEleve.nationalite || null,
+      parent: {
+        nom: nouvelEleve.tuteur,
+        prenom: 'Tuteur',
+        telephone: nouvelEleve.telephoneTuteur || ''
       }
-    })
+    }
+
+    const reponse = await client.post<EleveApi>('eleves', corps)
+
+    if (!reponse.ok || !reponse.donnees) {
+      setAlerte({ type: 'erreur', texte: reponse.erreur ?? "L'inscription n'a pas pu être enregistrée." })
+      return
+    }
+
+    if (reponse.statut === 0) {
+      // Hors ligne : l'écriture a été mise en file.
+      setAlerte({ type: 'info', texte: 'Inscription mise en file — sera synchronisée en ligne.' })
+      setFormulaireOuvert(false)
+      setNouvelEleve(VIDE)
+      return
+    }
+
+    // En ligne : on rattache l'élève à sa classe (inscription pour l'année courante).
+    const classeChoisie = classes.donnees.find((c) => c.libelle === nouvelEleve.classe)
+    let texte = `Élève inscrit (${reponse.donnees.matricule ?? ''}).`
+    if (classeChoisie) {
+      const inscription = await client.post(`eleves/${reponse.donnees.id}/inscription`, {
+        classe_id: classeChoisie.id,
+        statut: statutForm
+      })
+      texte = inscription.ok
+        ? `Élève inscrit en ${classeChoisie.libelle} (${reponse.donnees.matricule ?? ''}).`
+        : `Élève créé mais rattachement à la classe impossible : ${inscription.erreur ?? 'erreur inconnue'}`
+    }
+
+    setAlerte({ type: 'succes', texte })
+    setFormulaireOuvert(false)
+    setNouvelEleve(VIDE)
+    eleves.recharger()
   }
 
   return (
@@ -69,7 +103,7 @@ export default function ElevesPage(): JSX.Element {
         <button className="btn vert" onClick={() => setFormulaireOuvert((v) => !v)}>
           {formulaireOuvert ? 'Fermer le formulaire' : 'Nouvelle inscription'}
         </button>
-        <span className="texte-secondaire">{eleves.length} élève(s) inscrit(s)</span>
+        <span className="texte-secondaire">{eleves.donnees.length} élève(s) inscrit(s)</span>
       </div>
 
       {alerte && (
@@ -108,15 +142,8 @@ export default function ElevesPage(): JSX.Element {
               <input value={nouvelEleve.communeNaissance} onChange={(e) => setNouvelEleve({ ...nouvelEleve, communeNaissance: e.target.value })} />
             </div>
             <div className="champ">
-              <label>Classe</label>
-              <select value={nouvelEleve.classe} onChange={(e) => setNouvelEleve({ ...nouvelEleve, classe: e.target.value })}>
-                <option value="">Choisir…</option>
-                {listeClasses.map((c) => (
-                  <option key={c.id} value={c.nom}>
-                    {c.nom} ({c.cycle})
-                  </option>
-                ))}
-              </select>
+              <label>Nationalité</label>
+              <input value={nouvelEleve.nationalite} onChange={(e) => setNouvelEleve({ ...nouvelEleve, nationalite: e.target.value })} />
             </div>
             <div className="champ">
               <label>Nom du tuteur</label>
@@ -126,22 +153,39 @@ export default function ElevesPage(): JSX.Element {
               <label>Téléphone du tuteur</label>
               <input value={nouvelEleve.telephoneTuteur} onChange={(e) => setNouvelEleve({ ...nouvelEleve, telephoneTuteur: e.target.value })} />
             </div>
+            <div className="champ">
+              <label>Classe</label>
+              <select value={nouvelEleve.classe} onChange={(e) => setNouvelEleve({ ...nouvelEleve, classe: e.target.value })}>
+                <option value="">Choisir…</option>
+                {classes.donnees.map((c) => (
+                  <option key={c.id} value={c.libelle}>
+                    {c.libelle} {c.section && `(${c.section})`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="champ">
+              <label>Statut</label>
+              <select value={statutForm} onChange={(e) => setStatutForm(e.target.value as 'inscrit' | 'reinscrit')}>
+                <option value="inscrit">Inscrit</option>
+                <option value="reinscrit">Réinscrit</option>
+              </select>
+            </div>
           </div>
           <div style={{ marginTop: 14 }}>
-            <button className="btn" onClick={soumettre}>
+            <button className="btn" onClick={() => void soumettre()}>
               Enregistrer l'inscription
             </button>
           </div>
-          <p className="texte-secondaire" style={{ marginTop: 10, fontSize: 12 }}>
-            Matricule généré : <strong>{prochainMatricule()}</strong>
-          </p>
         </div>
       )}
 
       <div className="carte">
         <div className="carte-entete">
           <h2>Liste des élèves</h2>
+          {eleves.etat === 'chargement' && <span className="texte-secondaire">Chargement…</span>}
         </div>
+        <BandeauRessource etat={eleves.etat} />
         <div className="conteneur-table">
           <table>
             <thead>
@@ -155,7 +199,7 @@ export default function ElevesPage(): JSX.Element {
               </tr>
             </thead>
             <tbody>
-              {eleves.map((e) => (
+              {eleves.donnees.map((e) => (
                 <tr key={e.id}>
                   <td className="montant">{e.matricule}</td>
                   <td>
@@ -163,7 +207,7 @@ export default function ElevesPage(): JSX.Element {
                   </td>
                   <td>{e.dateNaissance}</td>
                   <td>
-                    <span className="badge bleu">{e.classe}</span>
+                    <span className="badge bleu">{e.classe || '—'}</span>
                   </td>
                   <td>{e.tuteur}</td>
                   <td>

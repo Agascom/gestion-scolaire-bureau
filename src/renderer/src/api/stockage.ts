@@ -16,7 +16,7 @@ const CLE_PARAMETRES = 'gso:parametres'
 export const parametresParDefaut: ParametresApplication = {
   nomEcole: 'Complexe Scolaire Notre-Dame de France',
   sigle: 'CSNDF',
-  baseUrlApi: 'http://localhost:8000/api',
+  baseUrlApi: 'https://api.agascom.com/api/v1',
   anneeAcademique: '2025-2026',
   devise: 'FCFA'
 }

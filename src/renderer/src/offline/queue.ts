@@ -90,18 +90,34 @@ export function viderLaFile(): void {
 }
 
 /**
- * Joue une opération : fetch réel. Retourne true si réussite.
+ * Joue une opération : fetch réel (base URL + jeton Bearer). Retourne true si réussite.
  */
 export async function jouerOperation(operation: OperationFile): Promise<boolean> {
   try {
-    const reponse = await fetch(operation.chemin, {
+    const jeton = localStorage.getItem('gso:token')
+    const params = readParametres()
+    const base = (params.baseUrlApi || 'https://api.agascom.com/api/v1').replace(/\/+$/, '')
+    const reponse = await fetch(`${base}/${operation.chemin.replace(/^\/+/, '')}`, {
       method: operation.methode,
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(jeton ? { Authorization: `Bearer ${jeton}` } : {})
+      },
       body: operation.corps !== undefined ? JSON.stringify(operation.corps) : undefined
     })
     return reponse.ok
   } catch {
     return false
+  }
+}
+
+function readParametres(): { baseUrlApi?: string } {
+  try {
+    const brut = localStorage.getItem('gso:parametres')
+    return brut ? (JSON.parse(brut) as { baseUrlApi?: string }) : {}
+  } catch {
+    return {}
   }
 }
 

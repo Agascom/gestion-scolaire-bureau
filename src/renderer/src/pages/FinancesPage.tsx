@@ -1,137 +1,144 @@
-import { listeEncaissements, listeDepenses, listePaie } from '../data/mock'
 import { formaterMontant } from '../api/stockage'
+import { listeEncaissements } from '../data/mock'
+import { useRessources, useDonnee, BandeauRessource } from '../api/hooks'
+import {
+  encaissementDepuisApi,
+  type EncaissementApi,
+  type Encaissement,
+  type ResteApayerApi,
+  type SituationFinanciereApi
+} from '../api/types'
 
 export default function FinancesPage(): JSX.Element {
-  const totalEncaissements = listeEncaissements.filter((e) => e.statut !== 'En attente').reduce((s, e) => s + e.montant, 0)
-  const totalDepenses = listeDepenses.reduce((s, d) => s + d.montant, 0)
-  const totalPaie = listePaie.reduce((s, p) => s + p.net, 0)
-  const solde = totalEncaissements - totalDepenses - totalPaie
+  const situation = useDonnee<SituationFinanciereApi>('situation-financiere')
+  const encaissements = useRessources<EncaissementApi, Encaissement>(
+    'encaissements',
+    listeEncaissements,
+    encaissementDepuisApi
+  )
+  const restes = useRessources<ResteApayerApi>('restes-a-payer', [])
+
+  const journal = situation.donnee?.journal
+  const paie = situation.donnee?.paie
+
+  const totalEncaissements = journal?.recettes ?? 0
+  const totalDepenses = journal?.depenses ?? 0
+  const totalPaie = paie?.paye ?? 0
+  const solde = journal?.solde ?? 0
+
+  const totalRestes = restes.donnees.reduce((s, r) => s + r.total_impaye, 0)
 
   return (
     <div>
+      <BandeauRessource etat={situation.etat} />
+
       <div className="grille-indicateurs">
         <div className="indicateur">
-          <div className="libelle">Encaissements (sept.)</div>
+          <div className="libelle">Recettes encaissées</div>
           <div className="valeur">{formaterMontant(totalEncaissements)}</div>
-          <div className="sous-titre">toutes confusions incluses</div>
+          <div className="sous-titre">Année en cours</div>
         </div>
         <div className="indicateur">
-          <div className="libelle">Dépenses (sept.)</div>
+          <div className="libelle">Dépenses</div>
           <div className="valeur">{formaterMontant(totalDepenses)}</div>
-          <div className="sous-titre">4 écritures</div>
+          <div className="sous-titre">Année en cours</div>
         </div>
         <div className="indicateur">
-          <div className="libelle">Paie du mois</div>
+          <div className="libelle">Paie versée</div>
           <div className="valeur">{formaterMontant(totalPaie)}</div>
-          <div className="sous-titre">6 enseignants</div>
+          <div className="sous-titre">Salaires payés</div>
         </div>
-        <div className="indicateur vert">
+        <div className={`indicateur${solde >= 0 ? ' vert' : ''}`}>
           <div className="libelle">Solde de caisse</div>
           <div className="valeur">{formaterMontant(solde)}</div>
-          <div className="sous-titre">après paie</div>
+          <div className="sous-titre">{totalRestes > 0 ? `${formaterMontant(totalRestes)} de restes à payer` : 'Aucun impayé'}</div>
         </div>
       </div>
 
       <div className="carte">
         <div className="carte-entete">
           <h2>Encaissements (FCFA)</h2>
+          {encaissements.etat === 'chargement' && <span className="texte-secondaire">Chargement…</span>}
         </div>
-        <div className="conteneur-table">
-          <table>
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Élève</th>
-                <th>Libellé</th>
-                <th>Mode</th>
-                <th>Référence</th>
-                <th>Montant</th>
-                <th>Statut</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listeEncaissements.map((e) => (
-                <tr key={e.id}>
-                  <td>{e.date}</td>
-                  <td>{e.eleve}</td>
-                  <td>{e.libelle}</td>
-                  <td>{e.mode}</td>
-                  <td className="montant">{e.reference}</td>
-                  <td className="montant">{formaterMontant(e.montant)}</td>
-                  <td>
-                    <span className={`badge ${e.statut === 'Payé' ? 'vert' : e.statut === 'Partiel' ? 'orange' : 'rouge'}`}>
-                      {e.statut}
-                    </span>
-                  </td>
+        <BandeauRessource etat={encaissements.etat} />
+        {encaissements.donnees.length === 0 ? (
+          <p className="texte-secondaire">Aucun encaissement enregistré.</p>
+        ) : (
+          <div className="conteneur-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Élève</th>
+                  <th>Libellé</th>
+                  <th>Mode</th>
+                  <th>Référence</th>
+                  <th>Montant</th>
+                  <th>Statut</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {encaissements.donnees.map((e) => (
+                  <tr key={e.id}>
+                    <td>{e.date}</td>
+                    <td>{e.eleve}</td>
+                    <td>{e.libelle}</td>
+                    <td>{e.mode}</td>
+                    <td className="montant">{e.reference}</td>
+                    <td className="montant">{formaterMontant(e.montant)}</td>
+                    <td>
+                      <span className={`badge ${e.statut === 'Payé' ? 'vert' : e.statut === 'Partiel' ? 'orange' : 'rouge'}`}>
+                        {e.statut}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       <div className="carte">
         <div className="carte-entete">
-          <h2>Dépenses (FCFA)</h2>
+          <h2>Restes à payer</h2>
+          {restes.etat === 'chargement' && <span className="texte-secondaire">Chargement…</span>}
         </div>
-        <div className="conteneur-table">
-          <table>
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Nature</th>
-                <th>Libellé</th>
-                <th>Fournisseur</th>
-                <th>Montant</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listeDepenses.map((d) => (
-                <tr key={d.id}>
-                  <td>{d.date}</td>
-                  <td>{d.nature}</td>
-                  <td>{d.libelle}</td>
-                  <td>{d.fournisseur}</td>
-                  <td className="montant">{formaterMontant(d.montant)}</td>
+        <BandeauRessource etat={restes.etat} />
+        {restes.donnees.length === 0 ? (
+          <p className="texte-secondaire">Aucun impayé pour le moment.</p>
+        ) : (
+          <div className="conteneur-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Élève</th>
+                  <th>Matricule</th>
+                  <th>Détail</th>
+                  <th>Total impayé</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div className="carte">
-        <div className="carte-entete">
-          <h2>Aperçu paie — Septembre 2025 (FCFA)</h2>
-        </div>
-        <div className="conteneur-table">
-          <table>
-            <thead>
-              <tr>
-                <th>Enseignant</th>
-                <th>Base</th>
-                <th>Primes</th>
-                <th>Avances</th>
-                <th>Retenues</th>
-                <th>Net à payer</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listePaie.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.enseignant}</td>
-                  <td className="montant">{formaterMontant(p.base)}</td>
-                  <td className="montant">{formaterMontant(p.primes)}</td>
-                  <td className="montant">{formaterMontant(p.avances)}</td>
-                  <td className="montant">{formaterMontant(p.retenues)}</td>
-                  <td className="montant">
-                    <strong>{formaterMontant(p.net)}</strong>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {restes.donnees.map((r) => (
+                  <tr key={r.eleve_id}>
+                    <td>{r.eleve}</td>
+                    <td className="montant">{r.matricule}</td>
+                    <td style={{ maxWidth: 300 }}>
+                      {r.impayes.map((i) => (
+                        <div key={i.frais} className="texte-secondaire">
+                          {i.frais} — {formaterMontant(i.reste)}
+                        </div>
+                      ))}
+                    </td>
+                    <td className="montant">
+                      <strong>{formaterMontant(r.total_impaye)}</strong>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   )

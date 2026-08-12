@@ -2,10 +2,15 @@ import { useState } from 'react'
 import { fichierParametres, parametresParDefaut } from '../api/stockage'
 import type { ParametresApplication } from '../api/stockage'
 import { lireTouteLaFile } from '../offline/queue'
+import { useSession } from '../api/token'
+import { deconnexion } from '../api/auth'
+import { useNavigate, Link } from 'react-router-dom'
 
 export default function ParametresPage(): JSX.Element {
   const [params, setParams] = useState<ParametresApplication>(() => fichierParametres.lire())
   const [message, setMessage] = useState<string | null>(null)
+  const session = useSession()
+  const navigate = useNavigate()
 
   function sauvegarder(): void {
     fichierParametres.enregistrer(params)
@@ -18,6 +23,11 @@ export default function ParametresPage(): JSX.Element {
     setParams({ ...parametresParDefaut })
     setMessage('Paramètres réinitialisés.')
     setTimeout(() => setMessage(null), 2500)
+  }
+
+  async function seDeconnecter(): Promise<void> {
+    await deconnexion()
+    navigate('/login', { replace: true })
   }
 
   const enAttente = lireTouteLaFile().length
@@ -63,6 +73,51 @@ export default function ParametresPage(): JSX.Element {
           </button>
         </div>
         {message && <div className="alert succes" style={{ marginTop: 10 }}>{message}</div>}
+      </div>
+
+      <div className="carte">
+        <div className="carte-entete">
+          <h2>Session connectée</h2>
+        </div>
+        {session ? (
+          <>
+            <table>
+              <tbody>
+                <tr>
+                  <td>Utilisateur</td>
+                  <td className="texte-secondaire">
+                    {session.user.name} ({session.user.email})
+                  </td>
+                </tr>
+                <tr>
+                  <td>École</td>
+                  <td className="texte-secondaire">
+                    {session.user.ecole?.nom ?? `#${session.user.school_id ?? '—'}`}
+                  </td>
+                </tr>
+                <tr>
+                  <td>Rôles</td>
+                  <td className="texte-secondaire">{session.user.roles.join(', ') || '—'}</td>
+                </tr>
+                <tr>
+                  <td>Jeton</td>
+                  <td className="texte-secondaire">
+                    <code>{session.token.slice(0, 20)}…</code>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <div className="barre-actions" style={{ marginTop: 14, marginBottom: 0 }}>
+              <button className="btn secondaire" onClick={() => void seDeconnecter()}>
+                Se déconnecter
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="texte-secondaire">
+            Aucune session active. <Link to="/login">Se connecter</Link>
+          </p>
+        )}
       </div>
 
       <div className="carte">
