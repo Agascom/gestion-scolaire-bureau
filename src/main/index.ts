@@ -1,6 +1,7 @@
 import { app, shell, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { enregistrerCanauxBaseLocale } from './ipc'
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -38,6 +39,8 @@ function createWindow(): void {
 app.whenReady().then(() => {
   // Toolkit electron : active les raccourcis devtools par défaut en dev.
   electronApp.setAppUserModelId('ga.complexe.bureau')
+
+  enregistrerCanauxBaseLocale()
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)

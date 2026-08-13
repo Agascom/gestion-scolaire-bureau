@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, Bell, Grid, Menu, AlertTriangle, Info, School, LogOut, User } from 'lucide-react'
+import { Search, Bell, Grid, Menu, AlertTriangle, Info, School, LogOut, User, CloudUpload, CheckCircle2, Loader2 } from 'lucide-react'
 import { useSession } from '../api/token'
+import { synchroniser } from '../offline/synchro'
+import { nombreOperationsEnAttente } from '../offline/queue'
 
 interface HeaderProps {
   enLigne: boolean
@@ -26,6 +28,37 @@ export default function Header({
   const session = useSession()
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
+  const [synchronisation, setSynchronisation] = useState<{ active: boolean; texte: string; ok: boolean | null }>({
+    active: false,
+    texte: '',
+    ok: null
+  })
+
+  async function lancerSynchronisation(): Promise<void> {
+    if (synchronisation.active) return
+    setSynchronisation({ active: true, texte: 'Envoi des données…', ok: null })
+    try {
+      const resultat = await synchroniser()
+      const resteEnAttente = await nombreOperationsEnAttente()
+      setSynchronisation({
+        active: false,
+        texte:
+          resultat.echouees > 0
+            ? `${resultat.synchronisees} envoyé(s), ${resultat.echouees} en attente`
+            : resultat.synchronisees > 0
+              ? `${resultat.synchronisees} opération(s) envoyée(s) en ligne`
+              : resteEnAttente > 0
+                ? `${resteEnAttente} opération(s) restante(s)`
+                : 'Tout est à jour',
+        ok: resultat.echouees === 0
+      })
+    } catch {
+      setSynchronisation({ active: false, texte: 'Synchronisation impossible (hors ligne ?)', ok: false })
+    }
+    window.setTimeout(() => setSynchronisation({ active: false, texte: '', ok: null }), 4000)
+  }
+
+  const enFile = enAttente > 0
 
   const notifications = [
     enLigne
@@ -70,6 +103,41 @@ export default function Header({
             <School className="w-4 h-4" />
             {nomEcole} {sigleEcole && `— ${sigleEcole}`}
           </span>
+        </div>
+
+        {/* Bouton Mise en ligne */}
+        <div className="relative">
+          <button
+            onClick={() => void lancerSynchronisation()}
+            disabled={synchronisation.active}
+            className={`flex items-center gap-2 px-3 py-2 rounded-xl font-bold text-xs transition-all shadow-sm ${
+              synchronisation.active
+                ? 'bg-mist-2 text-muted cursor-wait'
+                : enFile
+                  ? 'bg-warn-bg text-warn hover:bg-warn hover:text-white'
+                  : 'bg-mint-2 text-forest hover:bg-mint hover:text-forest-2'
+            }`}
+            title="Envoyer les modifications locales vers la base en ligne"
+          >
+            {synchronisation.active ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : synchronisation.ok === true && !enFile ? (
+              <CheckCircle2 className="w-4 h-4" />
+            ) : (
+              <CloudUpload className="w-4 h-4" />
+            )}
+            <span className="hidden sm:inline">Mise en ligne</span>
+            {!synchronisation.active && enFile && (
+              <span className="bg-white text-warn rounded-full px-1.5 py-0.5 text-[10px] font-extrabold">
+                {enAttente}
+              </span>
+            )}
+          </button>
+          {synchronisation.texte && (
+            <div className="absolute top-full right-0 mt-2 min-w-48 bg-white border border-line rounded-xl shadow-lg px-3 py-2 text-xs font-semibold text-ink whitespace-nowrap z-50">
+              {synchronisation.texte}
+            </div>
+          )}
         </div>
 
         <div className="h-5 w-px bg-line hidden sm:block" />

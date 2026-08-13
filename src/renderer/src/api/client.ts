@@ -1,17 +1,26 @@
-import { lireTouteLaFile, enregistrerOperation, supprimer, marquerTentativeEchouee } from '../offline/queue'
-import { fichierParametres } from './stockage'
-import { lireJeton, effacerSession } from './token'
-
 /**
- * Client API Laravel — mode dégradé / hors-ligne.
+ * Client API Laravel — mode « local-first » (travailler même sans Internet).
  *
- * En ligne : requêtes envoyées à la base URL configurée (Paramètres), avec le
- * jeton Sanctum (Authorization: Bearer) et déballage de l'enveloppe
- * `{ success, data, message }` : `reponse.donnees` est donc la vraie payload.
- * Hors ligne : les opérations d'écriture sont mises en file et rejouées dès
- * que la connexion revient. Les lectures hors ligne retournent ok=false (la
- * page retombe sur les données mock de repli).
+ * Lecture (GET) :
+ *  - en ligne : requête vers l'API, résultat mis en cache dans SQLite
+ *    (table `cache_lecture`, clé = chemin) ;
+ *  - hors-ligne / échec réseau : lecture du cache SQLite. S'il existe, la
+ *    page reçoit les données (statut 0 = hors-ligne) ; sinon ok=false et la
+ *    page retombe sur les données mock de repli.
+ *
+ * Écriture (POST/PUT/PATCH/DELETE) :
+ *  - en ligne : requête réelle. En cas d'échec réseau, l'opération est mise
+ *    en file SQLite (rejouée via le bouton « Mise en ligne ») ;
+ *  - hors-ligne : mise en file immédiate, réponse ok=true statut=0.
+ *
+ * La file est persistée dans SQLite (main process), plus robuste que
+ * localStorage.
  */
+
+import { requeteHttpBrute, type OptionsRequete, type ReponseBrute } from './http'
+import { cacheEnregistrer, cacheLire } from '../offline/base'
+import { enregistrerOperation } from '../offline/base'
+import type { TableLocale } from '../offline/base'
 
 export interface ReponseApi<T> {
   ok: boolean
@@ -21,180 +30,141 @@ export interface ReponseApi<T> {
   message?: string
 }
 
-export interface OptionsRequete {
-  methode?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-  corps?: unknown
-  enFile?: boolean // force la mise en file même en ligne (0 ou 1 pour le moment)
-}
-
-function baseUrl(): string {
-  const params = fichierParametres.lire()
-  return (params.baseUrlApi || '').trim().replace(/\/+$/, '') || 'https://api.agascom.com/api/v1'
+export interface OptionsClient extends OptionsRequete {
+  /** Table locale pour la file (défaut : déduite du chemin). */
+  tableLocale?: TableLocale
+  /** Force la mise en file même si la connexion est présente. */
+  enFile?: boolean
 }
 
 function estEnLigne(): boolean {
-  return navigator.onLine === true
+  return typeof navigator !== 'undefined' && navigator.onLine === true
 }
 
-/**
- * Opération hors-ligne : est une écriture (elle doit être rejouée) ?
- */
-function estUneEciture(methode: string): boolean {
+function estUneEcriture(methode: string): boolean {
   return ['POST', 'PUT', 'PATCH', 'DELETE'].includes(methode.toUpperCase())
 }
 
-export interface Enveloppe<T> {
-  success?: boolean
-  data?: T
-  message?: string
-  errors?: Record<string, string[]>
+/** Déduit une table locale depuis le chemin (premier segment). */
+function tablePourChemin(chemin: string): TableLocale {
+  const segment = chemin.replace(/^\/+/, '').split('/')[0] ?? ''
+  const correspondances: Record<string, TableLocale> = {
+    eleves: 'eleves',
+    enseignant: 'enseignants',
+    enseignants: 'enseignants',
+    evaluations: 'evaluations',
+    encaissements: 'encaissements',
+    depenses: 'depenses',
+    frais: 'frais',
+    absences: 'absences',
+    materiel: 'materiel',
+    'emplois-du-temps': 'emplois_du_temps',
+    classes: 'classes'
+  }
+  return correspondances[segment] ?? 'eleves'
 }
 
-/**
- * Requête HTTP vraie vers l'API Laravel (body JSON, jeton Bearer, enveloppe).
- */
-async function requeteHttp<T>(
-  chemin: string,
-  options: OptionsRequete
-): Promise<ReponseApi<T>> {
-  const url = `${baseUrl()}/${chemin.replace(/^\/+/, '')}`
+function depuisBrute<T>(r: ReponseBrute<T>): ReponseApi<T> {
+  return { ok: r.ok, statut: r.statut, donnees: r.donnees, erreur: r.erreur, message: r.message }
+}
+
+async function gererCache(chemin: string, donnees: unknown): Promise<void> {
   try {
-    const jeton = lireJeton()
-    const reponse = await fetch(url, {
-      method: options.methode ?? 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...(jeton ? { Authorization: `Bearer ${jeton}` } : {})
-      },
-      body: options.corps !== undefined ? JSON.stringify(options.corps) : undefined
-    })
-
-    let corps: Enveloppe<T> | undefined
-    try {
-      corps = (await reponse.json()) as Enveloppe<T>
-    } catch {
-      corps = undefined
-    }
-
-    if (reponse.status === 401) {
-      effacerSession()
-      return {
-        ok: false,
-        statut: 401,
-        erreur: corps?.message ?? 'Session expirée. Veuillez vous reconnecter.'
-      }
-    }
-
-    if (!reponse.ok) {
-      const message = typeof corps?.message === 'string' && corps.message.trim() ? corps.message : `Erreur HTTP ${reponse.status}`
-      const details = corps?.errors
-        ? Object.values(corps.errors)
-            .flat()
-            .slice(0, 3)
-            .join(' · ')
-        : undefined
-      return {
-        ok: false,
-        statut: reponse.status,
-        erreur: details ? `${message} (${details})` : message,
-        message
-      }
-    }
-
-    // Enveloppe uniforme { success, data, message } (ApiController::success).
-    if (corps && typeof corps === 'object' && 'data' in corps) {
-      return {
-        ok: true,
-        statut: reponse.status,
-        donnees: corps.data as T,
-        message: corps.message
-      }
-    }
-
-    // Réponse non enveloppée (rare) : retournée telle quelle.
-    return { ok: true, statut: reponse.status, donnees: corps as T }
-  } catch (erreur) {
-    return { ok: false, statut: 0, erreur: String(erreur) }
+    await cacheEnregistrer(chemin, JSON.stringify(donnees))
+  } catch {
+    /* le cache est un confort : on ignore les erreurs */
   }
 }
 
-/**
- * Rejoue toutes les opérations en attente (appelé quand la connexion revient).
- */
-async function rejouerFile(): Promise<{ synchronisees: number; echouees: number }> {
-  const enAttente = lireTouteLaFile()
-  let synchronisees = 0
-  let echouees = 0
-
-  for (const operation of enAttente) {
-    const resultat = await requeteHttp<unknown>(operation.chemin, {
-      methode: operation.methode as OptionsRequete['methode'],
-      corps: operation.corps
-    })
-    if (resultat.ok) {
-      supprimer(operation.id)
-      synchronisees++
-    } else {
-      marquerTentativeEchouee(operation.id)
-      echouees++
-    }
+async function lireCache(chemin: string): Promise<{ donnees: unknown } | null> {
+  try {
+    const brut = await cacheLire(chemin)
+    if (!brut) return null
+    return { donnees: JSON.parse(brut) as unknown }
+  } catch {
+    return null
   }
-  return { synchronisees, echouees }
 }
 
 /**
  * Client principal.
  */
 export const client = {
-  /**
-   * Requête générique. En hors-ligne, les écritures sont mises en file ;
-   * les lectures retournent ok=false (la page gère le repli sur les mocks).
-   */
-  async requete<T>(chemin: string, options: OptionsRequete = {}): Promise<ReponseApi<T>> {
+  async requete<T>(chemin: string, options: OptionsClient = {}): Promise<ReponseApi<T>> {
     const methode = (options.methode ?? 'GET').toUpperCase()
-    const horsLigne = !estEnLigne()
+    const estEcriture = estUneEcriture(methode)
     const estAuthentification = chemin.replace(/^\/+/, '').startsWith('auth/')
 
-    // La connexion n'est jamais mise en file : elle doit échouer si hors-ligne.
-    if (horsLigne && estUneEciture(methode) && !estAuthentification) {
-      const operation = enregistrerOperation({
-        chemin,
-        methode,
-        corps: options.corps
-      })
-      return {
-        ok: true,
-        statut: 0,
-        donnees: { operationIds: [operation.id], file: true } as T
+    if (!estEcriture) {
+      // ---- LECTURE ----
+      if (estEnLigne()) {
+        const r = await requeteHttpBrute<T>(chemin, options)
+        if (r.ok && r.donnees !== undefined) {
+          await gererCache(chemin, r.donnees)
+          return depuisBrute(r)
+        }
+        // Échec réseau (statut 0) : on retombe sur le cache local.
+        if (r.statut === 0) {
+          const cache = await lireCache(chemin)
+          if (cache) return { ok: true, statut: 0, donnees: cache.donnees as T }
+        }
+        return depuisBrute(r)
       }
+
+      // Hors-ligne : lecture du cache SQLite.
+      const cache = await lireCache(chemin)
+      if (cache) return { ok: true, statut: 0, donnees: cache.donnees as T }
+      return { ok: false, statut: 0, erreur: 'Hors ligne et aucune donnée en cache.' }
     }
 
-    return requeteHttp<T>(chemin, options)
+    // ---- ÉCRITURE ----
+    // La connexion n'est jamais mise en file : elle doit échouer si hors-ligne.
+    if (estAuthentification) {
+      return depuisBrute(await requeteHttpBrute<T>(chemin, options))
+    }
+
+    if (estEnLigne() && !options.enFile) {
+      const r = await requeteHttpBrute<T>(chemin, options)
+      if (r.ok) return depuisBrute(r)
+      // Échec réseau : on met en file pour la « Mise en ligne ».
+      if (r.statut === 0) {
+        await enregistrerOperation({
+          type: tablePourChemin(chemin),
+          table: options.tableLocale ?? tablePourChemin(chemin),
+          chemin,
+          methode,
+          corps: options.corps
+        })
+        return { ok: true, statut: 0, donnees: undefined, message: 'Opération mise en file (hors ligne).' }
+      }
+      // Erreur serveur (validation, 4xx…) : on la renvoie telle quelle.
+      return depuisBrute(r)
+    }
+
+    // Hors-ligne : mise en file immédiate.
+    await enregistrerOperation({
+      type: tablePourChemin(chemin),
+      table: options.tableLocale ?? tablePourChemin(chemin),
+      chemin,
+      methode,
+      corps: options.corps
+    })
+    return { ok: true, statut: 0, donnees: undefined, message: 'Opération mise en file (hors ligne).' }
   },
 
   get<T>(chemin: string): Promise<ReponseApi<T>> {
     return this.requete<T>(chemin, { methode: 'GET' })
   },
 
-  post<T>(chemin: string, corps: unknown): Promise<ReponseApi<T>> {
-    return this.requete<T>(chemin, { methode: 'POST', corps })
+  post<T>(chemin: string, corps: unknown, options?: Omit<OptionsClient, 'methode' | 'corps'>): Promise<ReponseApi<T>> {
+    return this.requete<T>(chemin, { methode: 'POST', corps, ...options })
   },
 
-  put<T>(chemin: string, corps: unknown): Promise<ReponseApi<T>> {
-    return this.requete<T>(chemin, { methode: 'PUT', corps })
+  put<T>(chemin: string, corps: unknown, options?: Omit<OptionsClient, 'methode' | 'corps'>): Promise<ReponseApi<T>> {
+    return this.requete<T>(chemin, { methode: 'PUT', corps, ...options })
   },
 
-  del<T>(chemin: string): Promise<ReponseApi<T>> {
-    return this.requete<T>(chemin, { methode: 'DELETE' })
-  },
-
-  rejouerFile
-}
-
-// Branche la synchronisation sur les évènements onLine / offLine.
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void client.rejouerFile()
-  })
+  del<T>(chemin: string, options?: Omit<OptionsClient, 'methode' | 'corps'>): Promise<ReponseApi<T>> {
+    return this.requete<T>(chemin, { methode: 'DELETE', ...options })
+  }
 }

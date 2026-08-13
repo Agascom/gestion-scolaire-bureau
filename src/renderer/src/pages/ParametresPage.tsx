@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { fichierParametres, parametresParDefaut } from '../api/stockage'
 import type { ParametresApplication } from '../api/stockage'
 import { lireTouteLaFile } from '../offline/queue'
@@ -9,8 +9,13 @@ import { useNavigate, Link } from 'react-router-dom'
 export default function ParametresPage(): JSX.Element {
   const [params, setParams] = useState<ParametresApplication>(() => fichierParametres.lire())
   const [message, setMessage] = useState<string | null>(null)
+  const [enAttente, setEnAttente] = useState(0)
   const session = useSession()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    void lireTouteLaFile().then((file) => setEnAttente(file.length))
+  }, [])
 
   function sauvegarder(): void {
     fichierParametres.enregistrer(params)
@@ -29,8 +34,6 @@ export default function ParametresPage(): JSX.Element {
     await deconnexion()
     navigate('/login', { replace: true })
   }
-
-  const enAttente = lireTouteLaFile().length
 
   return (
     <div>
@@ -135,11 +138,24 @@ export default function ParametresPage(): JSX.Element {
               <td className="texte-secondaire">{enAttente}</td>
             </tr>
             <tr>
-              <td>Stockage</td>
-              <td className="texte-secondaire">localStorage (JSON)</td>
+              <td>Stockage local</td>
+              <td className="texte-secondaire">SQLite — une base locale dans le dossier de l'application</td>
             </tr>
           </tbody>
         </table>
+        <div className="barre-actions" style={{ marginTop: 14, marginBottom: 0 }}>
+          <button
+            className="btn"
+            onClick={async () => {
+              const { synchroniser } = await import('../offline/synchro')
+              const resultat = await synchroniser()
+              setMessage(`Mise en ligne terminée : ${resultat.synchronisees} envoyé(s), ${resultat.echouees} en échec.`)
+              void lireTouteLaFile().then((file) => setEnAttente(file.length))
+            }}
+          >
+            Mise en ligne maintenant
+          </button>
+        </div>
       </div>
     </div>
   )

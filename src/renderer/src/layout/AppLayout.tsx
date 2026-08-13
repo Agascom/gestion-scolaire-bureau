@@ -24,12 +24,13 @@ export default function AppLayout(): JSX.Element {
   const session = useSession()
   const [mobileMenuOuvert, setMobileMenuOuvert] = useState(false)
   const [enLigne, setEnLigne] = useState<boolean>(navigator.onLine)
-  const [enAttente, setEnAttente] = useState<number>(nombreOperationsEnAttente())
+  const [enAttente, setEnAttente] = useState<number>(0)
 
   useEffect(() => {
+    void nombreOperationsEnAttente().then(setEnAttente)
     const majConnexion = (): void => {
       setEnLigne(navigator.onLine)
-      setEnAttente(nombreOperationsEnAttente())
+      void nombreOperationsEnAttente().then(setEnAttente)
     }
     window.addEventListener('online', majConnexion)
     window.addEventListener('offline', majConnexion)
@@ -63,7 +64,8 @@ export default function AppLayout(): JSX.Element {
         onSeDeconnecter={() => void seDeconnecter()}
       />
 
-      <main className="mt-16 lg:ml-[260px] p-4 sm:p-6 lg:p-8 flex-1 max-w-7xl mx-auto w-full">
+      <div className="flex-1 lg:pl-[260px]">
+        <main className="mt-16 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
         <div className="mb-6">
           <h1 className="font-extrabold text-2xl text-ink">{titrePage}</h1>
           <div className="flex items-center gap-2 mt-2">
@@ -82,6 +84,7 @@ export default function AppLayout(): JSX.Element {
 
         <Outlet />
       </main>
+      </div>
     </div>
   )
 }
