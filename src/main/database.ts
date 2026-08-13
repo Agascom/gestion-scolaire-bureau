@@ -36,6 +36,26 @@ export interface LigneLocale {
 
 const TENTATIVES_MAX = 8
 
+/** Tables dont le bureau accepte le CRUD local / la synchronisation. */
+const TABLES_VALIDES = [
+  'eleves',
+  'encaissements',
+  'depenses',
+  'evaluations',
+  'evaluation_notes',
+  'classes',
+  'enseignants',
+  'frais',
+  'absences',
+  'materiel',
+  'emplois_du_temps',
+  'utilisateurs'
+]
+
+function tableEstValide(table: unknown): table is string {
+  return typeof table === 'string' && TABLES_VALIDES.includes(table)
+}
+
 /**
  * Chemins des éléments nécessaires à sql.js selon l'environnement.
  * En développement Node résout via require.resolve ; en package Electron,
@@ -388,17 +408,33 @@ function colonnesMetier(ligne: Record<string, unknown>): Record<string, unknown>
   return sortie
 }
 
+/**
+ * Filtre un `corps` venu du renderer : seules les colonnes réellement
+ * présentes dans la table sont conservées (jamais `id` ni nos préfixes
+ * internes). Empêche l'injection SQL via les noms de colonnes et l'écriture
+ * de champs réservés.
+ */
+function corpsColonnesValides(table: string, corps: Record<string, unknown>): Record<string, unknown> {
+  const colonnes = new Set(renseignerColonnes(table))
+  const propres: Record<string, unknown> = {}
+  for (const [cle, val] of Object.entries(corps)) {
+    if (cle && !cle.startsWith('_') && cle !== 'id' && colonnes.has(cle)) propres[cle] = val
+  }
+  return propres
+}
+
 /** Construit une clause INSERT / UPDATE à partir des colonnes métier. */
 function insererDans(table: string, ligne: Record<string, unknown>): number {
-  if (!db) return 0
-  const colonnes = Object.keys(ligne)
+  if (!db || !tableEstValide(table)) return 0
+  const lignePropre = corpsColonnesValides(table, ligne)
+  const colonnes = Object.keys(lignePropre)
   if (colonnes.length === 0) return 0
   const marqueurs = colonnes.map(() => '?').join(', ')
   const noms = colonnes.join(', ')
   db.run(
     `INSERT INTO ${table} (_modifie_le, _synchro, _supprime, ${noms})
      VALUES (?, 0, 0, ${marqueurs})`,
-    [maintenant(), ...colonnes.map((c) => ligne[c])]
+    [maintenant(), ...colonnes.map((c) => lignePropre[c])]
   )
   persister()
   return Number(db.exec('SELECT last_insert_rowid() AS id')[0]?.values[0]?.[0] ?? 0)
@@ -435,8 +471,7 @@ export const baseLocale = {
    * les lignes marquées « supprimées ».
    */
   lister(table: string): DbVal {
-    const valides = ['eleves', 'encaissements', 'depenses', 'evaluations', 'evaluation_notes', 'classes', 'enseignants', 'frais', 'absences', 'materiel', 'emplois_du_temps', 'utilisateurs']
-    if (!valides.includes(table)) return { ok: false, erreur: `Table inconnue : ${table}` }
+    if (!tableEstValide(table)) return { ok: false, erreur: `Table inconnue : ${table}` }
     const dispose = requeteTous<Record<string, unknown>>(
       `SELECT * FROM ${table} WHERE _supprime = 0 ORDER BY id DESC`
     )
@@ -447,6 +482,7 @@ export const baseLocale = {
    * Ligne unique par son identifiant local.
    */
   lire(table: string, idLocal: number): DbVal {
+    if (!tableEstValide(table)) return { ok: false, erreur: `Table inconnue : ${table}` }
     const ligne = requeteUne<Record<string, unknown>>(
       `SELECT * FROM ${table} WHERE id = ? AND _supprime = 0`,
       [idLocal]
@@ -459,6 +495,7 @@ export const baseLocale = {
    * Création locale d'une ligne. Renvoie { id, _id_serveur }.
    */
   creer(table: string, corps: Record<string, unknown>): DbVal {
+    if (!tableEstValide(table)) return { ok: false, erreur: `Table inconnue : ${table}` }
     const idLocal = insererDans(table, corps)
     return { ok: true, donnees: { id: idLocal, _id_serveur: null, _synchro: 0 } }
   },
@@ -468,9 +505,10 @@ export const baseLocale = {
    * _synchro à 0 (à renvoyer en ligne).
    */
   mettreAJour(table: string, idLocal: number, corps: Record<string, unknown>): DbVal {
+    if (!tableEstValide(table)) return { ok: false, erreur: `Table inconnue : ${table}` }
     const existante = requeteUne<Record<string, unknown>>(`SELECT * FROM ${table} WHERE id = ?`, [idLocal])
     if (!existante) return { ok: false, erreur: `Ligne ${idLocal} introuvable dans ${table}` }
-    const dispose = Object.keys(corps)
+    const dispose = Object.keys(corpsColonnesValides(table, corps))
     if (dispose.length === 0) return { ok: true, donnees: { id: idLocal } }
     const affectations = dispose.map((c) => `${c} = ?`).join(', ')
     db!.run(
@@ -485,6 +523,7 @@ export const baseLocale = {
    * Suppression logique locale (pour rejouetion en ligne).
    */
   supprimer(table: string, idLocal: number): DbVal {
+    if (!tableEstValide(table)) return { ok: false, erreur: `Table inconnue : ${table}` }
     executer(`UPDATE ${table} SET _supprime = 1, _synchro = 0, _modifie_le = ? WHERE id = ?`, [maintenant(), idLocal])
     return { ok: true }
   },
@@ -493,15 +532,16 @@ export const baseLocale = {
    * Nombre de lignes locales en attente de mise en ligne.
    */
   compteEnAttente(): DbVal {
-    const res = requeteUne<{ n: number }>('SELECT COUNT(*) AS n FROM meta', [])
-    void res
-    return { ok: true, donnees: this.operationEnAttente().donnees ?? 0 }
+    const ops = this.operationEnAttente()
+    const n = Array.isArray(ops.donnees) ? ops.donnees.length : 0
+    return { ok: true, donnees: n }
   },
 
   /**
    * Appelée après push réussi : met _synchro=1 et renseigne l'id serveur.
    */
   marquerSynchronise(table: string, idLocal: number, idServeur: number | null): DbVal {
+    if (!tableEstValide(table)) return { ok: false, erreur: `Table inconnue : ${table}` }
     executer(
       `UPDATE ${table} SET _synchro = 1, ${idServeur ? '_id_serveur = ?' : '_id_serveur = NULL'} WHERE id = ?`,
       idServeur ? [idServeur, idLocal] : [idLocal]
@@ -514,14 +554,77 @@ export const baseLocale = {
    * serveur gagne). Conserve les identifiants locaux/serveur existants.
    */
   alignerSurServeur(table: string, idLocal: number, corpsServeur: Record<string, unknown>): DbVal {
+    if (!tableEstValide(table)) return { ok: false, erreur: `Table inconnue : ${table}` }
     const existante = requeteUne<Record<string, unknown>>(`SELECT * FROM ${table} WHERE id = ?`, [idLocal])
     const idServeur = (existante?._id_serveur as number | null) ?? null
-    const corrige = { ...colonnesMetier(corpsServeur) }
+    const corrige = corpsColonnesValides(table, colonnesMetier(corpsServeur))
     if (idServeur) corrige._id_serveur = idServeur
     delete corrige.id
     this.mettreAJour(table, idLocal, corrige)
     executer(`UPDATE ${table} SET _synchro = 1 WHERE id = ?`, [idLocal])
     return { ok: true }
+  },
+
+  /**
+   * Rapatrie des lignes serveur dans une table locale (mirror « pull »).
+   * Chaque ligne est identifiée par `_id_serveur` (= `id` de l'API) :
+   *  - ligne inconnue : insérée avec _synchro=1 ;
+   *  - ligne connue et à jour : colonnes métier remises à l'état serveur ;
+   *  - ligne connue avec modification locale non envoyée (_synchro=0) :
+   *    laissée intacte (le push la gère).
+   * Seules les colonnes existantes de la table sont retenues.
+   */
+  tirerDepuisServeur(table: string, lignes: Record<string, unknown>[]): DbVal {
+    if (!db) return { ok: false, erreur: 'Base non initialisée' }
+    if (!tableEstValide(table)) return { ok: false, erreur: `Table inconnue : ${table}` }
+
+    const colonnes = renseignerColonnes(table).filter((c) => !c.startsWith('_') && c !== 'id')
+    let insertions = 0
+    let misesAJour = 0
+    let ignores = 0
+
+    for (const ligne of lignes) {
+      const idServeur = Number(ligne.id)
+      if (!Number.isFinite(idServeur) || idServeur <= 0) continue
+
+      const corps: Record<string, unknown> = {}
+      for (const c of colonnes) {
+        if (ligne[c] !== undefined && ligne[c] !== null) corps[c] = ligne[c]
+      }
+      if (Object.keys(corps).length === 0) continue
+
+      const existante = requeteUne<Record<string, unknown>>(
+        `SELECT * FROM ${table} WHERE _id_serveur = ? AND _supprime = 0`,
+        [idServeur]
+      )
+
+      if (!existante) {
+        const clefs = Object.keys(corps)
+        db!.run(
+          `INSERT INTO ${table} (_id_serveur, _modifie_le, _synchro, _supprime, ${clefs.join(', ')})
+           VALUES (?, ?, 1, 0, ${clefs.map(() => '?').join(', ')})`,
+          [idServeur, maintenant(), ...clefs.map((c) => corps[c])]
+        )
+        insertions++
+        continue
+      }
+
+      // Ne pas écraser une modification locale encore à envoyer.
+      if (Number(existante._synchro) === 0) {
+        ignores++
+        continue
+      }
+
+      const affectations = Object.keys(corps).map((c) => `${c} = ?`).join(', ')
+      db!.run(
+        `UPDATE ${table} SET ${affectations}, _modifie_le = ?, _synchro = 1, _supprime = 0 WHERE id = ?`,
+        [...Object.keys(corps).map((c) => corps[c]), maintenant(), existante.id]
+      )
+      misesAJour++
+    }
+
+    if (insertions > 0 || misesAJour > 0) persister()
+    return { ok: true, donnees: { insertions, misesAJour, ignores } }
   },
 
   // -------------------------------------------------------------------------
@@ -537,10 +640,17 @@ export const baseLocale = {
     corps?: unknown
   }): DbVal {
     if (!db) return { ok: false, erreur: 'Base non initialisée' }
+    const METHODES = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+    const methode = METHODES.includes(String(op.methode).toUpperCase())
+      ? String(op.methode).toUpperCase()
+      : 'POST'
+    const table = tableEstValide(op.table) ? op.table : 'eleves'
+    const chemin = typeof op.chemin === 'string' ? op.chemin.slice(0, 500) : ''
+    const type = typeof op.type === 'string' ? op.type.slice(0, 60) : 'eleves'
     db.run(
       `INSERT INTO operations_file (type, table_cible, id_local, chemin, methode, corps, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [op.type, op.table, op.idLocal ?? null, op.chemin, op.methode.toUpperCase(), op.corps !== undefined ? JSON.stringify(op.corps) : null, maintenant()]
+      [type, table, op.idLocal ?? null, chemin, methode, op.corps !== undefined ? JSON.stringify(op.corps) : null, maintenant()]
     )
     persister()
     const id = Number(db.exec('SELECT last_insert_rowid() AS id')[0]?.values[0]?.[0] ?? 0)
@@ -614,5 +724,39 @@ export const baseLocale = {
     const ligne = requeteUne<{ json: string }>('SELECT json FROM cache_lecture WHERE chemin = ?', [chemin])
     if (!ligne) return { ok: false }
     return { ok: true, donnees: ligne.json }
+  },
+
+  // -------------------------------------------------------------------------
+  // Session authentifiée (jeton + utilisateur), conservée côté main
+  // -------------------------------------------------------------------------
+
+  /**
+   * Lit la session stockée dans `meta` (cle 'session').
+   * Renvoie null si aucune session ou si le JSON est corrompu.
+   */
+  sessionLire(): DbVal {
+    if (!db) return { ok: false, erreur: 'Base non initialisée' }
+    const ligne = requeteUne<{ valeur: string }>("SELECT valeur FROM meta WHERE cle = 'session'")
+    if (!ligne) return { ok: true, donnees: null }
+    try {
+      return { ok: true, donnees: JSON.parse(ligne.valeur) as unknown }
+    } catch {
+      return { ok: true, donnees: null }
+    }
+  },
+
+  /** Persiste la session (jeton + utilisateur) dans `meta`. */
+  sessionEnregistrer(session: unknown): DbVal {
+    executer(
+      "INSERT INTO meta (cle, valeur) VALUES ('session', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
+      [JSON.stringify(session ?? null)]
+    )
+    return { ok: true }
+  },
+
+  /** Supprime la session stockée. */
+  sessionEffacer(): DbVal {
+    executer("DELETE FROM meta WHERE cle = 'session'", [])
+    return { ok: true }
   }
 }

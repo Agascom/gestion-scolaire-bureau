@@ -15,12 +15,15 @@
 
 import type { OperationLocale } from '../global'
 import { requeteHttpBrute, type Enveloppe, type OptionsRequete } from '../api/http'
+import { client } from '../api/client'
+import { listeDe } from '../api/hooks'
 import {
   marquerSynchronise,
   supprimerOperation,
   incrementerTentative,
   setOperationIdServeur,
   alignerSurServeur,
+  tirerDepuisServeur,
   operationsEnAttente,
   type TableLocale
 } from './base'
@@ -161,4 +164,256 @@ async function lireLigneLocale(
   if (!reponse.ok) return null
   const d = reponse.donnees as (Record<string, unknown> & { _modifie_le?: string }) | undefined
   return d ?? null
+}
+
+// ---------------------------------------------------------------------------
+// Pull : rapatrie l'état du serveur vers la base locale (miroir MySQL ↔ SQLite)
+// ---------------------------------------------------------------------------
+
+export interface ResultatPull {
+  tables: Record<string, number>
+  total: number
+}
+
+function nulOuLigne<L extends { id?: unknown }>(brut: unknown, mapper: (l: L) => Record<string, unknown>): Record<string, unknown>[] {
+  return listeDe<L>(brut).map(mapper)
+}function mapperClasse(c: { id?: unknown; libelle?: unknown; section?: unknown; niveau?: { id?: unknown; libelle?: unknown } | null }): Record<string, unknown> {
+  return {
+    libelle: c.libelle ?? '',
+    section: c.section ?? null,
+    niveau_id: c.niveau?.id ?? null,
+    niveau_libelle: c.niveau?.libelle ?? null,
+    effectif: 0
+  }
+}
+
+function mapperEleve(e: Record<string, unknown>): Record<string, unknown> {
+  const classeActuelle = e.classe_actuelle as { id?: number; libelle?: string } | null | undefined
+  const parent = e.parent as Record<string, unknown> | null | undefined
+  return {
+    matricule: e.matricule ?? null,
+    nom: e.nom ?? '',
+    prenom: e.prenom ?? '',
+    sexe: e.sexe ?? null,
+    date_naissance: e.date_naissance ?? null,
+    commune_naissance: e.commune_naissance ?? null,
+    nationalite: e.nationalite ?? null,
+    adresse: e.adresse ?? null,
+    statut: e.statut ?? null,
+    classe_id: classeActuelle?.id ?? null,
+    classe_libelle: classeActuelle?.libelle ?? null,
+    parent_nom: parent?.nom ?? null,
+    parent_prenom: parent?.prenom ?? null,
+    parent_telephone: parent?.telephone ?? null,
+    parent_email: parent?.email ?? null,
+    parent_profession: parent?.profession ?? null,
+    created_at: e.created_at ?? null,
+    updated_at: e.updated_at ?? null
+  }
+}
+
+function mapperEnseignant(e: Record<string, unknown>): Record<string, unknown> {
+  return {
+    nom: e.nom ?? '',
+    prenom: e.prenom ?? '',
+    telephone: e.telephone ?? null,
+    email: e.email ?? null,
+    diplome: e.diplome ?? null,
+    specialite: e.specialite ?? null,
+    statut: e.statut ?? null,
+    created_at: e.created_at ?? null,
+    updated_at: e.updated_at ?? null
+  }
+}
+
+function mapperEncaissement(e: Record<string, unknown>): Record<string, unknown> {
+  const eleve = e.eleve as { id?: number; nom?: string; matricule?: string } | null | undefined
+  return {
+    eleve_id: eleve?.id ?? null,
+    eleve_nom: eleve?.nom ?? null,
+    eleve_matricule: eleve?.matricule ?? null,
+    frais: e.frais ?? null,
+    montant: e.montant ?? 0,
+    mode: e.mode ?? null,
+    reference: e.reference ?? null,
+    statut: e.statut ?? null,
+    date_encaissement: e.date_encaissement ?? null,
+    numero_recu: e.numero_recu ?? null,
+    note: e.notes ?? null,
+    created_at: e.created_at ?? null,
+    updated_at: e.updated_at ?? null
+  }
+}
+
+function mapperFrais(f: Record<string, unknown>): Record<string, unknown> {
+  return {
+    libelle: f.libelle ?? '',
+    montant: f.montant ?? 0,
+    periodicite: f.periodicite ?? null,
+    cycle: f.cycle ?? null,
+    classe: f.classe ?? null,
+    actif: f.actif ? 1 : 0,
+    created_at: f.created_at ?? null,
+    updated_at: f.updated_at ?? null
+  }
+}
+
+function mapperMateriel(m: Record<string, unknown>): Record<string, unknown> {
+  return {
+    categorie: m.categorie ?? null,
+    libelle: m.libelle ?? '',
+    reference: m.reference ?? null,
+    etat: m.etat ?? null,
+    valeur: m.valeur ?? null,
+    emplacement: m.emplacement ?? null,
+    date_acquisition: m.date_acquisition ?? null,
+    duree_amortissement_mois: m.duree_amortissement_mois ?? null,
+    note: m.notes ?? null,
+    created_at: m.created_at ?? null,
+    updated_at: m.updated_at ?? null
+  }
+}
+
+function mapperAbsence(a: Record<string, unknown>): Record<string, unknown> {
+  return {
+    eleve_nom: a.eleve ?? null,
+    enseignant_nom: a.enseignant ?? null,
+    classe_libelle: a.classe ?? null,
+    date_absence: a.date_absence ?? null,
+    motif: a.motif ?? null,
+    justifiee: a.justifiee ? 1 : 0,
+    note: a.notes ?? null,
+    created_at: a.created_at ?? null,
+    updated_at: a.updated_at ?? null
+  }
+}
+
+function mapperEmploiDuTemps(c: Record<string, unknown>): Record<string, unknown> {
+  const classe = c.classe as { libelle?: string } | null | undefined
+  const matiere = c.matiere as { libelle?: string } | null | undefined
+  const enseignant = c.enseignant as { nom?: string; prenom?: string } | null | undefined
+  const salle = c.salle as { libelle?: string } | null | undefined
+  return {
+    jour: c.jour ?? null,
+    heure_debut: c.heure_debut ?? null,
+    heure_fin: c.heure_fin ?? null,
+    classe_libelle: classe?.libelle ?? null,
+    matiere_libelle: matiere?.libelle ?? null,
+    enseignant_nom: enseignant ? `${enseignant.prenom ?? ''} ${enseignant.nom ?? ''}`.trim() : null,
+    salle_libelle: salle?.libelle ?? null,
+    created_at: c.created_at ?? null,
+    updated_at: c.updated_at ?? null
+  }
+}
+
+function mapperEvaluation(ev: Record<string, unknown>): Record<string, unknown> {
+  const matiere = ev.matiere as { id?: number; libelle?: string } | null | undefined
+  return {
+    type: ev.type ?? null,
+    libelle: ev.libelle ?? '',
+    note_sur: ev.note_sur ?? 0,
+    publiee: ev.publiee ? 1 : 0,
+    classe_libelle: ev.classe ?? null,
+    matiere_libelle: matiere?.libelle ?? null,
+    matiere_id: matiere?.id ?? null,
+    trimestre: ev.trimestre ?? null,
+    date_evaluation: ev.date_evaluation ?? null,
+    created_at: ev.created_at ?? null,
+    updated_at: ev.updated_at ?? null
+  }
+}
+
+function mapperUtilisateur(u: Record<string, unknown>): Record<string, unknown> {
+  return {
+    name: u.name ?? '',
+    email: u.email ?? '',
+    roles: Array.isArray(u.roles) ? (u.roles as unknown[]).join(', ') : null,
+    active: u.active ? 1 : 0,
+    created_at: u.created_at ?? null,
+    updated_at: u.updated_at ?? null
+  }
+}
+
+/**
+ * Rapatrie les données du serveur (GET) dans la base locale : chaque liste
+ * est écrite dans sa table (miroir marqué `_synchro=1`) et le cache de
+ * lecture est rafraîchi (via le client GET). Silencieux hors-ligne.
+ */
+export async function tirerDonneesServeur(): Promise<ResultatPull> {
+  const total: ResultatPull = { tables: {}, total: 0 }
+  if (typeof window === 'undefined' || !window.api?.base?.tirerDepuisServeur) return total
+
+  async function tirer(
+    table: TableLocale,
+    chemin: string,
+    mapper: (l: Record<string, unknown>) => Record<string, unknown>
+  ): Promise<number> {
+    const reponse = await client.get<unknown>(chemin)
+    if (!reponse.ok || reponse.donnees === undefined) return 0
+    const lignes = listeDe<Record<string, unknown>>(reponse.donnees).map(mapper)
+    if (lignes.length === 0) return 0
+    const ok = await tirerDepuisServeur(table, lignes)
+    if (ok) {
+      total.tables[table] = (total.tables[table] ?? 0) + lignes.length
+      total.total += lignes.length
+    }
+    return lignes.length
+  }
+
+  // Classes : niveau/section depuis le répertoire, effectifs depuis /classes.
+  const repertoire = await client.get<{ classes?: unknown }>('repertoire')
+  let lignesClasses: Record<string, unknown>[] = []
+  if (repertoire.ok && repertoire.donnees?.classes !== undefined) {
+    lignesClasses = nulOuLigne<{ id?: unknown; libelle?: unknown; section?: unknown; niveau?: { id?: unknown; libelle?: unknown } | null }>(
+      repertoire.donnees.classes,
+      mapperClasse
+    )
+  }
+  const effectifs = await client.get<unknown>('classes?avec_effectif=1')
+  if (effectifs.ok && effectifs.donnees !== undefined) {
+    const parId = new Map<string, number>()
+    for (const c of listeDe<{ id?: unknown; effectif?: unknown }>(effectifs.donnees)) {
+      if (c.id !== undefined) parId.set(String(c.id), Number(c.effectif ?? 0))
+    }
+    for (const ligne of lignesClasses) {
+      const eff = parId.get(String(ligne.id))
+      if (eff !== undefined) ligne.effectif = eff
+    }
+  }
+  if (lignesClasses.length > 0) {
+    const ok = await tirerDepuisServeur('classes', lignesClasses)
+    if (ok) {
+      total.tables['classes'] = (total.tables['classes'] ?? 0) + lignesClasses.length
+      total.total += lignesClasses.length
+    }
+  }
+
+  await tirer('eleves', 'eleves?per_page=500', mapperEleve)
+  await tirer('enseignants', 'enseignants', mapperEnseignant)
+  await tirer('frais', 'frais', mapperFrais)
+  await tirer('encaissements', 'encaissements?per_page=500', mapperEncaissement)
+  await tirer('evaluations', 'evaluations?per_page=500', mapperEvaluation)
+  await tirer('absences', 'absences', mapperAbsence)
+  await tirer('materiel', 'materiel', mapperMateriel)
+  await tirer('emplois_du_temps', 'emplois-du-temps', mapperEmploiDuTemps)
+  await tirer('utilisateurs', 'utilisateurs', mapperUtilisateur)
+
+  return total
+}
+
+/**
+ * Synchronisation complète : pousse les opérations en attente puis rapatrie
+ * l'état serveur dans la base locale.
+ */
+export async function synchroniserComplet(
+  jouerEcriture: (operation: OperationLocale) => Promise<boolean> = jouerEcritureReelle
+): Promise<{ pousse: ResultatSynchronisation; tiré: ResultatPull }> {
+  const pousse = await synchroniser(jouerEcriture)
+  let tiré: ResultatPull = { tables: {}, total: 0 }
+  try {
+    tiré = await tirerDonneesServeur()
+  } catch {
+    /* le pull est un confort : on l'ignore en cas d'échec */
+  }
+  return { pousse, tiré }
 }

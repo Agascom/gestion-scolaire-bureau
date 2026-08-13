@@ -147,9 +147,11 @@ export default function ParametresPage(): JSX.Element {
           <button
             className="btn"
             onClick={async () => {
-              const { synchroniser } = await import('../offline/synchro')
-              const resultat = await synchroniser()
-              setMessage(`Mise en ligne terminée : ${resultat.synchronisees} envoyé(s), ${resultat.echouees} en échec.`)
+              const { synchroniserComplet } = await import('../offline/synchro')
+              const { pousse, tiré } = await synchroniserComplet()
+              setMessage(
+                `Mise en ligne terminée : ${pousse.synchronisees} envoyé(s), ${pousse.echouees} en échec, ${tiré?.total ?? 0} ligne(s) rapatriée(s).`
+              )
               void lireTouteLaFile().then((file) => setEnAttente(file.length))
             }}
           >

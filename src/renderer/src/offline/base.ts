@@ -164,6 +164,16 @@ export async function alignerSurServeur(
   return r.ok
 }
 
+/** Rapatrie des lignes serveur (mirror « pull ») dans une table locale. */
+export async function tirerDepuisServeur(
+  table: TableLocale,
+  lignes: Record<string, unknown>[]
+): Promise<boolean> {
+  if (!aBase()) return false
+  const r = await window.api.base.tirerDepuisServeur(table, lignes)
+  return r.ok
+}
+
 export async function nombreOperationsEnAttente(): Promise<number> {
   if (!aBase()) return 0
   const r = await window.api.base.operationEnAttente()

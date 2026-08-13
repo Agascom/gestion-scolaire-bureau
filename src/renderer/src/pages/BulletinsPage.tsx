@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { listeClasses } from '../data/mock'
 import { client } from '../api/client'
 import { useRessources, BandeauRessource, listeDe } from '../api/hooks'
 import {
@@ -12,13 +11,7 @@ import {
   type BulletinApi
 } from '../api/types'
 
-const repliClasses: Classe[] = listeClasses.map((c) => ({
-  id: c.id,
-  libelle: c.nom,
-  section: c.cycle,
-  niveau: c.niveau,
-  effectif: c.effectif
-}))
+const repliClasses: Classe[] = []
 
 type AlertMessage = { type: 'succes' | 'erreur' | 'info'; texte: string } | null
 

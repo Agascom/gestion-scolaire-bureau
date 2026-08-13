@@ -20,7 +20,7 @@ export async function connexion(email: string, password: string): Promise<Result
   const reponse = await client.post<SessionConnexion>('auth/login', { email, password })
 
   if (reponse.ok && reponse.donnees && reponse.donnees.token) {
-    ecrireSession(reponse.donnees)
+    await ecrireSession(reponse.donnees)
     return { ok: true, session: reponse.donnees }
   }
 
@@ -39,5 +39,5 @@ export async function deconnexion(): Promise<void> {
   } catch {
     /* la révocation du jeton est best-effort */
   }
-  effacerSession()
+  await effacerSession()
 }

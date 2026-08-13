@@ -1,7 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { DollarSign, GraduationCap, UserCheck, Award, Plus, ArrowUpRight, AlertTriangle, CheckCircle, TrendingUp, FileText, CalendarClock, ArrowRight } from 'lucide-react'
 import { formaterMontant } from '../api/stockage'
-import { listeEncaissements } from '../data/mock'
 import { useRessources, useDonnee, BandeauRessource } from '../api/hooks'
 import { encaissementDepuisApi, type EncaissementApi, type Encaissement, type RepertoireApi } from '../api/types'
 import { useSession } from '../api/token'
@@ -20,12 +19,12 @@ export default function DashboardPage(): JSX.Element {
   const navigate = useNavigate()
   const session = useSession()
   const params = fichierParametres.lire()
-  const encaissements = useRessources<EncaissementApi, Encaissement>('encaissements?per_page=5', listeEncaissements, encaissementDepuisApi)
+  const encaissements = useRessources<EncaissementApi, Encaissement>('encaissements?per_page=5', [], encaissementDepuisApi)
   const repertoire = useDonnee<RepertoireApi>('repertoire')
 
   const recettes = encaissements.donnees.reduce((s, e) => (e.statut !== 'En attente' ? s + e.montant : s), 0)
-  const effectif = repertoire.donnee?.effectifs ?? encaissements.donnees.length + 12
-  const enseignants = repertoire.donnee?.enseignants ?? 6
+  const effectif = repertoire.donnee?.effectifs ?? 0
+  const enseignants = repertoire.donnee?.enseignants ?? 0
   const alertes =
     encaissements.donnees.filter((e) => e.statut === 'En attente').length > 0
       ? [

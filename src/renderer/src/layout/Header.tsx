@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, Bell, Grid, Menu, AlertTriangle, Info, School, LogOut, User, CloudUpload, CheckCircle2, Loader2 } from 'lucide-react'
 import { useSession } from '../api/token'
-import { synchroniser } from '../offline/synchro'
+import { synchroniserComplet } from '../offline/synchro'
 import { nombreOperationsEnAttente } from '../offline/queue'
 
 interface HeaderProps {
@@ -38,19 +38,24 @@ export default function Header({
     if (synchronisation.active) return
     setSynchronisation({ active: true, texte: 'Envoi des données…', ok: null })
     try {
-      const resultat = await synchroniser()
+      const { pousse, tiré } = await synchroniserComplet()
       const resteEnAttente = await nombreOperationsEnAttente()
+      const recu = tiré?.total ?? 0
       setSynchronisation({
         active: false,
         texte:
-          resultat.echouees > 0
-            ? `${resultat.synchronisees} envoyé(s), ${resultat.echouees} en attente`
-            : resultat.synchronisees > 0
-              ? `${resultat.synchronisees} opération(s) envoyée(s) en ligne`
-              : resteEnAttente > 0
-                ? `${resteEnAttente} opération(s) restante(s)`
-                : 'Tout est à jour',
-        ok: resultat.echouees === 0
+          pousse.echouees > 0
+            ? `${pousse.synchronisees} envoyé(s), ${pousse.echouees} en attente`
+            : pousse.synchronisees > 0 && recu > 0
+              ? `${pousse.synchronisees} envoyée(s), ${recu} ligne(s) rapatriée(s)`
+              : pousse.synchronisees > 0
+                ? `${pousse.synchronisees} opération(s) envoyée(s) en ligne`
+                : recu > 0
+                  ? `${recu} ligne(s) rapatriée(s) du serveur`
+                  : resteEnAttente > 0
+                    ? `${resteEnAttente} opération(s) restante(s)`
+                    : 'Tout est à jour',
+        ok: pousse.echouees === 0
       })
     } catch {
       setSynchronisation({ active: false, texte: 'Synchronisation impossible (hors ligne ?)', ok: false })
@@ -117,7 +122,7 @@ export default function Header({
                   ? 'bg-warn-bg text-warn hover:bg-warn hover:text-white'
                   : 'bg-mint-2 text-forest hover:bg-mint hover:text-forest-2'
             }`}
-            title="Envoyer les modifications locales vers la base en ligne"
+            title="Synchroniser : envoyer les modifications locales et récupérer les données du serveur"
           >
             {synchronisation.active ? (
               <Loader2 className="w-4 h-4 animate-spin" />

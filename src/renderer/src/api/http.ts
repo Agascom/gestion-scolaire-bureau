@@ -4,7 +4,7 @@
  */
 
 import { fichierParametres } from './stockage'
-import { lireJeton, effacerSession } from './token'
+import { attendreJeton, effacerSession } from './token'
 
 export interface Enveloppe<T> {
   success?: boolean
@@ -41,7 +41,7 @@ export async function requeteHttpBrute<T>(
 ): Promise<ReponseBrute<T>> {
   const url = `${baseUrl()}/${chemin.replace(/^\/+/, '')}`
   try {
-    const jeton = lireJeton()
+    const jeton = await attendreJeton()
     const reponse = await fetch(url, {
       method: options.methode ?? 'GET',
       headers: {
@@ -60,7 +60,7 @@ export async function requeteHttpBrute<T>(
     }
 
     if (reponse.status === 401) {
-      effacerSession()
+      await effacerSession()
       return {
         ok: false,
         statut: 401,

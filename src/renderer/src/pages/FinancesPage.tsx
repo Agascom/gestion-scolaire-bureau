@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Wallet, TrendingDown, ReceiptText } from 'lucide-react'
 import { formaterMontant } from '../api/stockage'
-import { listeEncaissements, listeEleves } from '../data/mock'
 import { useRessources, useDonnee, BandeauRessource } from '../api/hooks'
 import { client } from '../api/client'
 import {
@@ -27,12 +26,12 @@ export default function FinancesPage(): JSX.Element {
   const situation = useDonnee<SituationFinanciereApi>('situation-financiere')
   const encaissements = useRessources<EncaissementApi, Encaissement>(
     'encaissements',
-    listeEncaissements,
+    [],
     encaissementDepuisApi
   )
   const restes = useRessources<ResteApayerApi>('restes-a-payer', [])
   const repertoire = useDonnee<{ frais: FraisApi[] }>('repertoire')
-  const eleves = useRessources<EleveApi, Eleve>('eleves', listeEleves, eleveDepuisApi)
+  const eleves = useRessources<EleveApi, Eleve>('eleves', [], eleveDepuisApi)
 
   const [modal, setModal] = useState<'encaissement' | 'depense' | 'frais' | null>(null)
   const [envoi, setEnvoi] = useState(false)

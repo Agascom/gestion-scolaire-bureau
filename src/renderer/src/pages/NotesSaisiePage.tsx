@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import { listeClasses, listeMatiere } from '../data/mock'
 import { client } from '../api/client'
 import { useRessources, useDonnee, BandeauRessource } from '../api/hooks'
 import {
@@ -16,20 +15,8 @@ import {
   type DetailEvaluationApi
 } from '../api/types'
 
-const repliClasses: Classe[] = listeClasses.map((c) => ({
-  id: c.id,
-  libelle: c.nom,
-  section: c.cycle,
-  niveau: c.niveau,
-  effectif: c.effectif
-}))
-
-const repliMatieres: Matiere[] = listeMatiere.map((m, i) => ({
-  id: i + 1,
-  nom: m.nom,
-  abreviation: '',
-  coefficient: m.coefficient
-}))
+const repliClasses: Classe[] = []
+const repliMatieres: Matiere[] = []
 
 const TYPES = ['interrogation', 'devoir', 'composition', 'examen']
 

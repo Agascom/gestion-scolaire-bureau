@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Plus, Pencil } from 'lucide-react'
-import { listeClasses } from '../data/mock'
 import { useRessources, useDonnee, BandeauRessource } from '../api/hooks'
 import { client } from '../api/client'
 import {
@@ -11,13 +10,7 @@ import {
 } from '../api/types'
 import Modal from '../components/Modal'
 
-const repliClasses: Classe[] = listeClasses.map((c) => ({
-  id: c.id,
-  libelle: c.nom,
-  section: c.cycle,
-  niveau: c.niveau,
-  effectif: c.effectif
-}))
+const repliClasses: Classe[] = []
 
 type AlertMessage = { type: 'succes' | 'erreur' | 'info'; texte: string } | null
 

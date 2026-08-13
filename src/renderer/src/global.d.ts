@@ -33,6 +33,7 @@ export interface ApiBaseLocale {
   compteEnAttente(): Promise<ReponseBaseLocale<number>>
   marquerSynchronise(table: string, id: number, idServeur: number | null): Promise<ReponseBaseLocale<unknown>>
   alignerSurServeur(table: string, id: number, corps: Record<string, unknown>): Promise<ReponseBaseLocale<unknown>>
+  tirerDepuisServeur(table: string, lignes: Record<string, unknown>[]): Promise<ReponseBaseLocale<unknown>>
   operationEnregistrer(op: {
     type: string
     table: string
@@ -49,6 +50,9 @@ export interface ApiBaseLocale {
   reinitialiser(): Promise<ReponseBaseLocale<unknown>>
   cacheEnregistrer(chemin: string, json: string): Promise<ReponseBaseLocale<unknown>>
   cacheLire(chemin: string): Promise<ReponseBaseLocale<string>>
+  sessionLire(): Promise<ReponseBaseLocale<unknown>>
+  sessionEnregistrer(session: unknown): Promise<ReponseBaseLocale<unknown>>
+  sessionEffacer(): Promise<ReponseBaseLocale<unknown>>
 }
 
 declare global {

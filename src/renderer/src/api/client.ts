@@ -18,7 +18,7 @@
  */
 
 import { requeteHttpBrute, type OptionsRequete, type ReponseBrute } from './http'
-import { cacheEnregistrer, cacheLire } from '../offline/base'
+import { cacheEnregistrer, cacheLire, listerLocaux } from '../offline/base'
 import { enregistrerOperation } from '../offline/base'
 import type { TableLocale } from '../offline/base'
 
@@ -87,6 +87,51 @@ async function lireCache(chemin: string): Promise<{ donnees: unknown } | null> {
 }
 
 /**
+ * Les listes qui ont un miroir local (rempli par le pull) et qui peuvent
+ * retomber dessus hors ligne. Les chemins de détail (ex. `eleves/12`), les
+ * agrégats (`repertoire`, `stats`) et l'auth sont exclus.
+ */
+const CHEMINS_AVEC_MIROIR: Record<string, TableLocale> = {
+  'eleves': 'eleves',
+  'classes': 'classes',
+  'enseignants': 'enseignants',
+  'frais': 'frais',
+  'encaissements': 'encaissements',
+  'evaluations': 'evaluations',
+  'absences': 'absences',
+  'materiel': 'materiel',
+  'emplois-du-temps': 'emplois_du_temps',
+  'utilisateurs': 'utilisateurs'
+}
+
+/**
+ * Repli best-effort sur le miroir : renvoie `{ data: [...] }` (forme paginée
+ * comprise par `listeDe`) construit depuis la table locale du chemin.
+ * `id` prend la valeur de `_id_serveur` pour que les éditions hors ligne
+ * visent bien la ressource serveur lors du rejeu.
+ */
+async function lireMiroir(chemin: string): Promise<{ donnees: unknown } | null> {
+  const segment = chemin.replace(/^\/+/, '').split('/')[0] ?? ''
+  const table = CHEMINS_AVEC_MIROIR[segment]
+  if (!table) return null
+  try {
+    const lignes = (await listerLocaux(table)) as unknown as Record<string, unknown>[]
+    if (lignes.length === 0) return null
+    const publiees = lignes.map((l) => {
+      const clone: Record<string, unknown> = {}
+      for (const [cle, valeur] of Object.entries(l)) {
+        if (cle.startsWith('_')) continue
+        clone[cle] = cle === 'id' ? ((l._id_serveur as number | null) ?? l.id) : valeur
+      }
+      return clone
+    })
+    return { donnees: { data: publiees } }
+  } catch {
+    return null
+  }
+}
+
+/**
  * Client principal.
  */
 export const client = {
@@ -107,6 +152,8 @@ export const client = {
         if (r.statut === 0) {
           const cache = await lireCache(chemin)
           if (cache) return { ok: true, statut: 0, donnees: cache.donnees as T }
+          const miroir = await lireMiroir(chemin)
+          if (miroir) return { ok: true, statut: 0, donnees: miroir.donnees as T }
         }
         return depuisBrute(r)
       }
@@ -114,6 +161,8 @@ export const client = {
       // Hors-ligne : lecture du cache SQLite.
       const cache = await lireCache(chemin)
       if (cache) return { ok: true, statut: 0, donnees: cache.donnees as T }
+      const miroir = await lireMiroir(chemin)
+      if (miroir) return { ok: true, statut: 0, donnees: miroir.donnees as T }
       return { ok: false, statut: 0, erreur: 'Hors ligne et aucune donnée en cache.' }
     }
 

@@ -3,6 +3,16 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { enregistrerCanauxBaseLocale } from './ipc'
 
+/** Seules les URLs http/https peuvent être ouvertes à l'extérieur. */
+function urlExterneAutorisee(url: string): boolean {
+  try {
+    const protocole = new URL(url).protocol
+    return protocole === 'https:' || protocole === 'http:'
+  } catch {
+    return false
+  }
+}
+
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
     width: 1280,
@@ -14,18 +24,13 @@ function createWindow(): void {
     title: 'Gestion Scolaire — Bureau',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      sandbox: true,
       contextIsolation: true
     }
   })
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
-  })
-
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
   })
 
   // En développement, on charge le serveur de dev ; en production, le fichier construit.
@@ -41,6 +46,20 @@ app.whenReady().then(() => {
   electronApp.setAppUserModelId('ga.complexe.bureau')
 
   enregistrerCanauxBaseLocale()
+
+  // Durcissement global : aucune fenêtre ne peut naviguer hors de l'app, et
+  // les liens externes sont ouverts dans le navigateur système uniquement
+  // s'ils sont en http(s) (jamais file: ou un protocole exotique).
+  app.on('web-contents-created', (_evenement, contents) => {
+    contents.on('will-navigate', (event, url) => {
+      event.preventDefault()
+      if (urlExterneAutorisee(url)) shell.openExternal(url)
+    })
+    contents.setWindowOpenHandler(({ url }) => {
+      if (urlExterneAutorisee(url)) shell.openExternal(url)
+      return { action: 'deny' }
+    })
+  })
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)

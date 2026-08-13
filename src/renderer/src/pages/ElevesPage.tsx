@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Eye, Pencil, ArrowRightLeft } from 'lucide-react'
 import { client } from '../api/client'
-import { listeEleves, listeClasses } from '../data/mock'
 import { useRessources, BandeauRessource } from '../api/hooks'
 import {
   eleveDepuisApi,
@@ -26,13 +25,7 @@ const VIDE: Omit<Eleve, 'id' | 'matricule'> = {
   telephoneTuteur: ''
 }
 
-const repliClasses: Classe[] = listeClasses.map((c) => ({
-  id: c.id,
-  libelle: c.nom,
-  section: c.cycle,
-  niveau: c.niveau,
-  effectif: c.effectif
-}))
+const repliClasses: Classe[] = []
 
 type AlertMessage = { type: 'succes' | 'erreur' | 'info'; texte: string } | null
 
@@ -47,7 +40,7 @@ export default function ElevesPage(): JSX.Element {
   const [classeCible, setClasseCible] = useState('')
   const [envoi, setEnvoi] = useState(false)
 
-  const eleves = useRessources<EleveApi, Eleve>('eleves', listeEleves, eleveDepuisApi)
+  const eleves = useRessources<EleveApi, Eleve>('eleves', [], eleveDepuisApi)
   const classes = useRessources<ClasseApi, Classe>('classes', repliClasses, classeDepuisApi)
 
   async function soumettre(): Promise<void> {

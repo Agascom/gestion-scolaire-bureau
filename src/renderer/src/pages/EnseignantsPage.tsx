@@ -1,22 +1,11 @@
 import { useState } from 'react'
 import { Plus, Pencil } from 'lucide-react'
-import { listeEnseignants } from '../data/mock'
 import { useRessources, BandeauRessource } from '../api/hooks'
 import { client } from '../api/client'
 import { enseignantDepuisApi, type EnseignantApi, type Enseignant } from '../api/types'
 import Modal from '../components/Modal'
 
-const repliEnseignants: Enseignant[] = listeEnseignants.map((e) => ({
-  id: e.id,
-  nom: e.nom,
-  prenom: e.prenom,
-  telephone: e.telephone,
-  email: e.email,
-  specialite: e.specialite,
-  diplome: '',
-  statut: e.statut,
-  affectations: e.affectations
-}))
+const repliEnseignants: Enseignant[] = []
 
 const STATUTS = ['titulaire', 'vacataire']
 

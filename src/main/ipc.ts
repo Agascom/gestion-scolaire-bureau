@@ -34,6 +34,9 @@ export function enregistrerCanauxBaseLocale(): void {
   ipcMain.handle('base:alignerSurServeur', (_e, table: string, id: number, corps: Record<string, unknown>) =>
     baseLocale.alignerSurServeur(table, id, corps)
   )
+  ipcMain.handle('base:tirerDepuisServeur', (_e, table: string, lignes: Record<string, unknown>[]) =>
+    baseLocale.tirerDepuisServeur(table, lignes)
+  )
 
   // --- File d'opérations ---------------------------------------------------
   ipcMain.handle('base:operationEnregistrer', (_e, op: Parameters<typeof baseLocale.enregistrerOperation>[0]) =>
@@ -55,4 +58,9 @@ export function enregistrerCanauxBaseLocale(): void {
     baseLocale.cacheEnregistrer(chemin, json)
   )
   ipcMain.handle('base:cacheLire', (_e, chemin: string) => baseLocale.cacheLire(chemin))
+
+  // --- Session authentifiée -------------------------------------------------
+  ipcMain.handle('base:sessionLire', () => baseLocale.sessionLire())
+  ipcMain.handle('base:sessionEnregistrer', (_e, session: unknown) => baseLocale.sessionEnregistrer(session))
+  ipcMain.handle('base:sessionEffacer', () => baseLocale.sessionEffacer())
 }

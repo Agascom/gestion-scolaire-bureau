@@ -63,6 +63,10 @@ const api = {
       return ipcRenderer.invoke('base:alignerSurServeur', table, id, corps)
     },
 
+    tirerDepuisServeur(table: string, lignes: Record<string, unknown>[]): Promise<ReponseBaseLocale<unknown>> {
+      return ipcRenderer.invoke('base:tirerDepuisServeur', table, lignes)
+    },
+
     operationEnregistrer(op: {
       type: string
       table: string
@@ -104,6 +108,18 @@ const api = {
 
     cacheLire(chemin: string): Promise<ReponseBaseLocale<string>> {
       return ipcRenderer.invoke('base:cacheLire', chemin)
+    },
+
+    sessionLire(): Promise<ReponseBaseLocale<unknown>> {
+      return ipcRenderer.invoke('base:sessionLire')
+    },
+
+    sessionEnregistrer(session: unknown): Promise<ReponseBaseLocale<unknown>> {
+      return ipcRenderer.invoke('base:sessionEnregistrer', session)
+    },
+
+    sessionEffacer(): Promise<ReponseBaseLocale<unknown>> {
+      return ipcRenderer.invoke('base:sessionEffacer')
     }
   }
 }
