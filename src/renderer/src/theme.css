@@ -281,6 +281,33 @@ tbody tr:hover {
   overflow-x: auto;
 }
 
+/* ---------- Actions par ligne (fiche, modifier, transférer…) ---------- */
+.actions-ligne {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.btn-icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid #dee9fc;
+  background: #ffffff;
+  color: #002819;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-icone:hover {
+  background: #b8efd0;
+  border-color: #006c49;
+  color: #002819;
+}
+
 .saisie-note {
   width: 58px;
   padding: 6px 8px;
@@ -328,6 +355,87 @@ tbody tr:hover {
 
 .texte-secondaire {
   color: #717973;
+}
+
+/* ---------- Modale ---------- */
+.modal-fond {
+  position: fixed;
+  inset: 0;
+  background: rgba(18, 28, 42, 0.45);
+  backdrop-filter: blur(2px);
+  z-index: 1100;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 40px 16px;
+  overflow-y: auto;
+}
+
+.modal-conteneur {
+  background: #ffffff;
+  border-radius: 20px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+  width: 100%;
+  max-width: 560px;
+  padding: 20px;
+  animation: modal-apparition 0.15s ease;
+}
+
+.modal-conteneur.grand {
+  max-width: 760px;
+}
+
+@keyframes modal-apparition {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.modal-entete h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #121c2a;
+}
+
+.modal-fermer {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #717973;
+  padding: 4px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.modal-fermer:hover {
+  background: #f8f9ff;
+  color: #121c2a;
+}
+
+.modal-corps .formulaire {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.actions-modale {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 18px;
+  flex-wrap: wrap;
 }
 
 .pied-bulletin {
